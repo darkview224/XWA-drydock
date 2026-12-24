@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+"""Run xwa-drydock from a checkout, without installing it."""
+import sys
+from pathlib import Path
+
+if sys.version_info < (3, 11):
+    sys.exit("xwa-drydock needs Python 3.11 or newer.")
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+
+from xwa_drydock.cli import entry  # noqa: E402
+
+entry()
