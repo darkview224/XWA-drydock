@@ -17,7 +17,7 @@ news, guides, pictures and credits.
 
 The tool takes you there too. In the menu, the website is the first choice for each mod. If you haven't
 been there when you start a download, the tool opens it first, so that you have something good to read while
-you wait. Over SSH it shows the address instead.
+you wait.
 
 ### X-Wing Alliance Upgrade (XWAU)
 
@@ -66,7 +66,7 @@ The parts come from separate projects. This tool is the rigging that joins them:
 It is a fan project. It isn't made or endorsed by Lucasfilm, Disney, GOG or the projects
 above, and it contains none of their files. It gets the mods from their own servers.
 
-**Status:** the first version. XWAU 2025 has been installed from the real
+**Status:** an early version. XWAU 2025 has been installed from the real
 packages, imported into OpenXWA and played. See
 [What is tested](#what-is-tested).
 
@@ -193,7 +193,7 @@ xwa-drydock play tftc-r-1.4.0                   # the name that the import shows
 `play` without a name starts OpenXWA with the mod that is chosen in its own options. If you have several builds
 of OpenXWA, it starts the one that you played last. In the menu, that one is number 1, where Enter is
 enough, and the others follow. `play --build 0.1.0` starts that one. To switch mods, use the **Mods** tab of
-**OpenXWA Options** in the game, or name one for `play`. Without a display, `play` only shows the command.
+**OpenXWA Options** in the game, or name one for `play`.
 
 The regular release is steadier. The development build has the newest features, and may have new bugs:
 
@@ -201,7 +201,7 @@ The regular release is steadier. The development build has the newest features, 
 xwa-drydock openxwa install --channel development
 ```
 
-You can have both. Imports use the one that was installed last.
+You can have both. Imports use the last one installed that has an importer.
 
 The import needs a graphics card with Vulkan, and can take a long time.
 
@@ -295,6 +295,7 @@ The settings are in `~/.config/xwa-drydock/config.json`:
 | `root` | the main folder. `root` and the menu set it |
 | `vanilla` | the unmodified game. `extract` and `use` set it |
 | `catalogue_url` | the address of the mod list |
+| `last_played` | the build of OpenXWA that `play` starts. `play` sets it |
 
 A copy of the mod list is in `~/.cache/xwa-drydock`. The tool makes no shortcuts or
 menu entries, and skips the backup of your pilots that some packages put into the
@@ -377,14 +378,14 @@ hostile packages, broken downloads, and runs that were killed at random moments.
 A real GOG installer and the real packages of XWAU 2025 1.0.0 and 1.1.0 were also
 installed, on btrfs with reflinks. The installed files were compared with the
 packages. Later the whole way was done from the menu over SSH, with a full download: the game,
-OpenXWA, XWAU 2025 1.1.0 and what it needs, and the import. The import had no failures.
+OpenXWA, XWAU 2025 1.1.0 and what it needs, and the import. The import had no failures. That was with the
+development build of OpenXWA. The regular release was tested after that: installing it, importing a mod
+with it, and playing. Removing a real mod with `remove` was tested too.
 
 Not tested yet:
 
 - installing the real TFTC or Embers of the Empire packages, and importing the result
-- the regular release of OpenXWA. The development build was used
 - installing the tool with `uv` or `pipx`
-- removing a real mod with `remove`
 
 If you have a folder that the original installer made, comparing it with one
 from this tool is the best test:
