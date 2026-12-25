@@ -2,9 +2,10 @@ import os
 
 import pytest
 
+from fakes import make_game
 from test_cli import run  # noqa: F401  (run and world are fixtures)
 from test_workflow import installed_snapshot, snapshot, world  # noqa: F401
-from xwa_drydock import remove, state
+from xwa_drydock import config, openxwa, remove, state
 from xwa_drydock.errors import XwaError
 from xwa_drydock.ui import Reporter
 
@@ -136,3 +137,87 @@ def test_pilots_that_cannot_be_saved(played, monkeypatch):
     with pytest.raises(OSError):
         remove.remove(remove.find("NEBULA", played.root), played.config)
     assert (played.root / "NEBULA/UserData/Main/ace.PLT").read_text() == "ace"
+
+
+# The untouched game, OpenXWA and imports
+
+@pytest.fixture
+def everything(played):
+    """The game in the root, two builds of OpenXWA, and in its mods folder two imports and a mod made by hand."""
+    make_game(played.root / "vanilla")
+    config.remember_vanilla(played.config_file, played.root / "vanilla")
+    for version in ("abc1234", "1.0"):
+        program = played.root / "OpenXWA" / version / "game/OpenXWA"
+        program.parent.mkdir(parents=True)
+        program.touch()
+    for name, text in (("nebula-1.1", remove._IMPORTER_LINE + "\ncomplete: true\n"),
+                       ("half-1", remove._IMPORTER_LINE + "\ncomplete: false\n"), ("mine", "name: mine\n")):
+        folder = openxwa.default_mods_folder() / name
+        folder.mkdir(parents=True)
+        (folder / "mod.yaml").write_text(text)
+        (folder / "ship.bin").write_text(name)
+    return played
+
+
+def mods():
+    return sorted(path.name for path in openxwa.default_mods_folder().iterdir())
+
+
+def test_list_of_everything(everything):
+    labels = {target.path.name: target.label for target in remove.targets(everything.root)
+              if target.what is not remove.What.PACKAGE}
+    assert labels == {"NEBULA": "NEBULA 1.1", "nebula-1.1": "imported into OpenXWA",
+                      "half-1": "unfinished import into OpenXWA", "vanilla": "the untouched game",
+                      "abc1234": "OpenXWA abc1234", "1.0": "OpenXWA 1.0"}
+
+
+def test_remove_the_game(everything, run):  # noqa: F811
+    code, _, err = run("remove", "vanilla", "--yes")
+    assert code == 0 and "extract it from the GOG installer" in err
+    assert everything.folders() == ["NEBULA", "OpenXWA"]
+    assert config.load(everything.config_file).vanilla is None
+    assert run("verify", "NEBULA")[0] == 0
+
+
+def test_a_game_elsewhere_belongs_to_the_user(world, run):  # noqa: F811
+    assert run("remove", "vanilla", "--yes")[0] == 1
+    assert world.vanilla.is_dir() and remove.targets(world.root) == []
+    world.root.mkdir()
+    (world.root / "vanilla").symlink_to(world.vanilla)
+    assert run("remove", "vanilla", "--yes")[0] == 1 and world.vanilla.is_dir()
+
+
+def test_remove_openxwa(everything, run):  # noqa: F811
+    code, _, err = run("remove", "openxwa", "--yes")
+    assert code == 1 and "more than one" in err
+    assert run("remove", "1.0", "--yes")[0] == 0
+    assert [build.version for build in openxwa.builds(everything.root)] == ["abc1234"]
+    assert run("remove", "OpenXWA", "--yes")[0] == 0
+    assert everything.folders() == ["NEBULA", "vanilla"] and mods() == ["half-1", "mine", "nebula-1.1"]
+
+
+def test_remove_an_import(everything, run):  # noqa: F811
+    before = installed_snapshot(everything.root)
+    assert run("remove", "nebula-1.1")[0] == 1
+    assert run("remove", "mine", "--yes")[0] == 1
+    assert mods() == ["half-1", "mine", "nebula-1.1"]
+    code, _, err = run("remove", "nebula-1.1", "--yes")
+    assert code == 0 and "can be imported again" in err
+    assert run("remove", "half-1", "--yes")[0] == 0
+    assert mods() == ["mine"] and installed_snapshot(everything.root) == before
+
+
+@pytest.mark.parametrize("name", ["vanilla", "abc1234", "nebula-1.1"])
+def test_interrupted_without_a_record(everything, run, monkeypatch, name):  # noqa: F811
+    """These have no record of this tool, so the work folder is what shows that the rest can be deleted."""
+    def killed(folder):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(state, "discard", killed)
+    with pytest.raises(KeyboardInterrupt):
+        remove.remove(remove.find(name, everything.root), everything.config)
+    monkeypatch.undo()
+    monkeypatch.setenv("XDG_DATA_HOME", str(everything.folder / "xdg-data"))
+    run("remove", "nothing", "--yes")
+    left = [path for folder in (everything.root, openxwa.default_mods_folder()) for path in folder.iterdir()]
+    assert not [path for path in left if ".partial-" in path.name or path.name == name]
+    assert (everything.root / "NEBULA/XWINGALLIANCE.EXE").is_file()

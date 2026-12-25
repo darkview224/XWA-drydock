@@ -37,6 +37,7 @@ class Config:
     vanilla: Path | None = None
     catalogue_url: str = DEFAULT_LIST_URL
     path: Path = field(default_factory=config_file)
+    last_played: str | None = None      # the version of a build of OpenXWA
 
     @property
     def vanilla_folder(self) -> Path:
@@ -53,7 +54,7 @@ def _read(path: Path) -> dict:
         raise XwaError(f"Can't read the settings in {path}: {error}") from error
     if not isinstance(values, dict):
         raise XwaError(f"Can't read the settings in {path}: not a JSON object")
-    for key in ("root", "vanilla", "catalogue_url"):
+    for key in ("root", "vanilla", "catalogue_url", "last_played"):
         if values.get(key) is not None and not isinstance(values[key], str):
             raise XwaError(f'Wrong setting in {path}: "{key}" must be a text')
     return values
@@ -76,6 +77,7 @@ def load(path: Path | None = None) -> Config:
         config.vanilla = _folder(values["vanilla"], "vanilla", config.path)
     if values.get("catalogue_url"):
         config.catalogue_url = values["catalogue_url"]
+    config.last_played = values.get("last_played")
     return config
 
 
@@ -96,6 +98,7 @@ def save(config: Config) -> None:
         ("root", config.root, defaults.root),
         ("vanilla", config.vanilla, None),
         ("catalogue_url", config.catalogue_url, DEFAULT_LIST_URL),
+        ("last_played", config.last_played, None),
     ):
         values.pop(key, None)
         if value != default:
@@ -115,8 +118,16 @@ def remember_root(path: Path, folder: Path) -> None:
     save(config)
 
 
-def remember_vanilla(path: Path, folder: Path) -> None:
-    """Save the folder of the untouched game, and nothing else of this run's settings."""
+def remember_vanilla(path: Path, folder: Path | None) -> None:
+    """Save the folder of the untouched game, and nothing else of this run's settings. None forgets it."""
     config = load(path)
     config.vanilla = folder
     save(config)
+
+
+def remember_played(path: Path, version: str) -> None:
+    """Save which build of OpenXWA was started, to be the first choice from now on."""
+    config = load(path)
+    if config.last_played != version:
+        config.last_played = version
+        save(config)

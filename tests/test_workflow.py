@@ -129,6 +129,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg-cache"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg-config"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
     monkeypatch.delenv(config.LIST_URL_VARIABLE, raising=False)
     handler = functools.partial(_Handler, directory=str(tmp_path / "server"))
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:

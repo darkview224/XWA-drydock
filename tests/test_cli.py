@@ -193,7 +193,31 @@ def test_dry_run_writes_nothing(world, run, prepared):  # noqa: F811
     assert "from a copy of NEBULA" in out and "Nothing was changed" in out
     assert "Not known before the download of" in out and "COMET 3" in out.rpartition("Not known")[2]
     assert ("Updates the folder NEBULA, which now has NEBULA 1.0." in out) == (prepared == "install")
-    assert ("[x]" in out) == (prepared == "download")
+    assert ("NEBULA 1.0, checked:" in out) == (prepared == "download")
+
+
+def test_preview_of_the_folders(world, run):  # noqa: F811
+    after = run("install", "COMET", "--dry-run")[1].partition("Afterwards")[2]
+    assert "NEBULA  new  the game + NEBULA 1.0 + NEBULA 1.1" in after
+    assert "COMET   new  a copy of NEBULA + COMET 3" in after
+    run("install", "NEBULA@1.0", "--yes")
+    after = run("install", "COMET", "--dry-run")[1].partition("Afterwards")[2]
+    assert "updated  NEBULA 1.0 + NEBULA 1.1" in after
+    run("install", "COMET", "--yes")
+    after = run("install", "COMETFIX", "--dry-run")[1].partition("Afterwards")[2]
+    assert "NEBULA  unchanged  NEBULA 1.1" in after and "COMET 3 + COMETFIX 3a" in after
+
+
+def test_preview_says_where_everything_goes(world, run):  # noqa: F811
+    run("download", "NEBULA@1.0")
+    code, out, err = run("install", "COMET", "--dry-run")
+    assert code == 0, err
+    files, _, installs = out.partition("Then these mods are installed:")
+    downloads = world.root / "downloads"
+    assert f"nebula_full_10.zip, already downloaded\n     to {downloads / 'nebula_full_10.zip'}\n" in files
+    assert f"to download\n     to {downloads / 'comet_full_3.zip'}\n" in files
+    assert f"2. NEBULA 1.1 (update)\n     to {world.root / 'NEBULA'}\n" in installs
+    assert f"3. COMET 3 (full)\n     to {world.root / 'COMET'}\n" in installs
 
 
 def test_plan_in_words(world, run):  # noqa: F811

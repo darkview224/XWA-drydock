@@ -6,8 +6,45 @@
 
 A drydock is where a ship goes in as it is and comes out refitted. Here the ship is
 your own copy of *Star Wars: X-Wing Alliance* from GOG. It leaves with the X-Wing
-Alliance Upgrade (XWAU) or the TIE Fighter Total Conversion (TFTC) on board, ready to fly
-in OpenXWA. It needs neither Wine nor root, and runs in a terminal, also over SSH.
+Alliance Upgrade (XWAU), the TIE Fighter Total Conversion (TFTC) or Embers of the Empire on
+board, ready to fly in OpenXWA. It needs neither Wine nor root, and runs in a terminal, also over SSH.
+
+## The mods, and the people who make them
+
+**The mods are the reason to be here.** Everything new that you will see and fly was made by these
+teams, for free, over many years. Visit them before you install: their sites have the
+news, guides, pictures and credits.
+
+The tool takes you there too. In the menu, the website is the first choice for each mod. If you haven't
+been there when you start a download, the tool opens it first, so that you have something good to read while
+you wait. Over SSH it shows the address instead.
+
+### X-Wing Alliance Upgrade (XWAU)
+
+**➜ [www.xwaupgrade.com](https://www.xwaupgrade.com/)**
+
+A mod by fans, for fans, that began more than 26 years ago as better ship models, and now
+leaves barely any part of the game untouched: detailed new ships, cockpits, effects,
+backdrops and sounds. It is also the foundation that the other mods here are built on. Its site
+has the news, a showcase of the models, and the forum, where you can say hello and thank the team.
+
+### TIE Fighter Total Conversion (TFTC)
+
+**➜ [TIE Fighter Total Conversion](https://sites.google.com/view/tie-fighter-total-conversion)**
+
+The 1994 classic *TIE Fighter*, rebuilt in the X-Wing Alliance engine on top of XWAU. **Classic** has
+all 13 original tours of duty, with their training missions, voices and cutscenes.
+**Reimagined** tells them anew on a larger scale, with new missions and new voices, and has 9
+tours so far. Together they have over 150 missions. The site presents the campaigns,
+the ships and the team.
+
+### Embers of the Empire
+
+**➜ [Embers of the Empire on ModDB](https://www.moddb.com/mods/embers-of-the-empire)**
+
+A new, original Imperial campaign, released in 2026 and set in the *Legends* timeline. It is built on
+the 2020 version of XWAU. Its ModDB page has the story, the news and a place to tell the
+team what you think.
 
 ## Built around OpenXWA
 
@@ -22,7 +59,7 @@ The parts come from separate projects. This tool is the rigging that joins them:
 | Part | What it brings |
 |-|-|
 | *X-Wing Alliance*, your GOG installer | the original game |
-| [XWAU](https://www.xwaupgrade.com/) and [TFTC](https://tftc.xwaupgrade.com/) | new ships, cockpits, effects and missions |
+| [The mods](#the-mods-and-the-people-who-make-them) | new ships, cockpits, effects and missions |
 | [OpenXWA](https://github.com/elyosh/OpenXWA) | the game engine: runs it all on Linux, and imports the mods |
 | `innoextract` | opens the GOG installer |
 
@@ -65,7 +102,7 @@ This opens a menu, where you choose by number:
    3  Download and install an XWAU-related mod
    4  Import a mod into OpenXWA
    5  Play
-   6  Remove mods and downloads
+   6  Remove mods, imports, the game, OpenXWA or downloads
    7  Folders: see and choose where things go
    8  Check this computer
    0  Exit
@@ -116,9 +153,9 @@ xwa-drydock install TFTC-R --dry-run
 xwa-drydock install TFTC-R
 ```
 
-`--dry-run` says for each step which folder is made or changed. A full mod, such as TFTC-R,
-gets its own folder, and the mod that it needs stays as it is. When the packages are downloaded, it also
-checks every file and script command in them.
+`--dry-run` is the preview in the menu. It shows where each file is downloaded to, where each mod is installed,
+and which folders you have afterwards. A full mod, such as TFTC-R, gets its own folder, and the mod that it
+needs stays as it is. When the packages are downloaded, it also checks every file and script command in them.
 
 `install` finds everything that the mod needs, shows the steps, and asks before
 it downloads and again before it installs. In between, you can read the license and the
@@ -148,21 +185,23 @@ OpenXWA doesn't run an XWAU or TFTC folder directly. It imports the folder and
 makes its own mod from it, without changing the folder.
 
 ```sh
-xwa-drydock openxwa install           # the development build and its importer
+xwa-drydock openxwa install                     # the regular release
 xwa-drydock openxwa import TFTC-R
-xwa-drydock play tftc-r-1.4.0       # the name that the import shows
+xwa-drydock play tftc-r-1.4.0                   # the name that the import shows
 ```
 
-`play` without a name starts OpenXWA with the mod that is chosen in its options. If the main
-folder has several builds, it takes the newest one with an importer. Without a display it only
-shows the command.
+`play` without a name starts OpenXWA with the mod that is chosen in its own options. If you have several builds
+of OpenXWA, it starts the one that you played last. In the menu, that one is number 1, where Enter is
+enough, and the others follow. `play --build 0.1.0` starts that one. To switch mods, use the **Mods** tab of
+**OpenXWA Options** in the game, or name one for `play`. Without a display, `play` only shows the command.
 
-There is also the regular release, which is steadier but may not play imported mods
-yet. You can have both, and the import uses the last one that has an importer:
+The regular release is steadier. The development build has the newest features, and may have new bugs:
 
 ```sh
-xwa-drydock openxwa install --channel stable
+xwa-drydock openxwa install --channel development
 ```
+
+You can have both. Imports use the one that was installed last.
 
 The import needs a graphics card with Vulkan, and can take a long time.
 
@@ -180,8 +219,8 @@ again: it uses what is done already. If the connection may break, run it in `tmu
 At its first start, OpenXWA asks for the original game. Choose the `vanilla`
 folder, or the one that you gave to `use`.
 
-The development build updates itself, but its importer doesn't. After an update, run
-`xwa-drydock openxwa install` again before you import. Each build gets its own
+OpenXWA updates itself, but the importer that this tool installed doesn't change with it. After an update, run
+the same `xwa-drydock openxwa install` command again before you import. Each build gets its own
 folder in `OpenXWA`; you can delete old ones.
 
 ## Where things are
@@ -263,16 +302,25 @@ documents folder.
 
 ## Removing it
 
-To remove one mod or one downloaded package, use 6 in the menu, or:
+To remove one thing, use 6 in the menu, or:
 
 ```sh
 xwa-drydock remove XWAU2025
 xwa-drydock remove XWAU2025_Full_1.0.0.zip
+xwa-drydock remove xwau2025-1.1.0     # an import in OpenXWA
+xwa-drydock remove OpenXWA            # or its version, when there are several
+xwa-drydock remove vanilla            # the unmodified game
 ```
 
 It shows what is deleted and asks first. The pilots of a mod are copied to `pilots`,
 unless you add `--discard-pilots`. The installed mods don't need the packages, but
 without them, installing again means downloading again.
+
+- **An import** can be made again from the installed mod, but that takes long. If it is the one chosen
+  in **OpenXWA Options**, choose another one there.
+- **OpenXWA** keeps its settings, pilots and imports elsewhere, and they stay.
+- **The unmodified game** is needed to play, to import, and to install another full mod. Only the one in the
+  main folder can be removed. A folder that you gave to `use` is yours, and is left alone.
 
 To remove everything, delete the main folder, `~/.config/xwa-drydock` and
 `~/.cache/xwa-drydock`. `xwa-drydock root` shows the main folder. Your pilots are in
@@ -280,8 +328,10 @@ To remove everything, delete the main folder, `~/.config/xwa-drydock` and
 
 Imported mods are in OpenXWA's mods folder, which is
 `~/.local/share/TotallyOpen/OpenXWA/mods` unless you chose another one in the
-**Mods** tab. If you chose a folder inside an installed mod, `remove` refuses to delete
-that one. Deleting it yourself would delete the imported mod too. OpenXWA doesn't need the installed folder after the import.
+**Mods** tab. `remove` only looks in the usual one. If you chose a folder inside an installed mod, `remove`
+refuses to delete that mod, as the imported one would go with it. OpenXWA doesn't need the installed folder
+after the import.
+
 If you installed the command, remove it with `uv tool uninstall xwa-drydock` or
 `pipx uninstall xwa-drydock`.
 
@@ -312,9 +362,9 @@ of an error.
 
 ## In scripts
 
-`list` and `components` have `--json`. `install --yes` asks nothing, which means that you
-agree to the licenses of the packages, and stops
-if there are warnings about the components; `--accept-warnings` goes on.
+`list` and `components` have `--json`. `download --yes` asks nothing. `install --yes` asks nothing either, which
+means that you agree to the licenses of the packages. It stops if there are warnings about the components;
+`--accept-warnings` goes on.
 `--with KEY` and `--without KEY` choose components, and `ModId:KEY` means one of
 a mod that is needed first. The exit code is 0 when all went well.
 
@@ -331,7 +381,7 @@ OpenXWA, XWAU 2025 1.1.0 and what it needs, and the import. The import had no fa
 
 Not tested yet:
 
-- installing the real TFTC packages, and importing the result
+- installing the real TFTC or Embers of the Empire packages, and importing the result
 - the regular release of OpenXWA. The development build was used
 - installing the tool with `uv` or `pipx`
 - removing a real mod with `remove`

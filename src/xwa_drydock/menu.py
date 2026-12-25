@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from . import disk, game, openxwa, remove, state, table, workflow
+from . import disk, game, openxwa, remove, state, table, websites, workflow
 from .config import Config
 from .errors import Cancelled, XwaError
 from .models import Catalogue, ModVersion
@@ -88,6 +88,7 @@ class Menu:
         self.load = load
         self.options = options
         self.reporter = Reporter()
+        self.stay = False       # see _stay_open
 
     @property
     def config(self) -> Config:
@@ -111,14 +112,19 @@ class Menu:
     def _confirm(self, question: str) -> bool:
         return self._ask(f"{question} [y/N] ").lower() in ("y", "yes")
 
-    def _choose(self, options: list[Option], *, top: bool = False) -> bool:
-        """Show the options and do the chosen one. False when the user goes back. "q" quits from anywhere."""
+    def _choose(self, options: list[Option], *, top: bool = False, enter: bool = False) -> bool:
+        """Show the options and do the chosen one. False when the user goes back. "q" quits from anywhere.
+
+        With `enter`, the Enter key alone means the first one.
+        """
         print()
         for number, (label, _) in enumerate(options, 1):
             print(f"  {number:>2}  {label}")
         print("   0  Exit" if top else "   0  Back")
         while True:
-            answer = self._ask("\nChoose: ").lower()
+            answer = self._ask("\nChoose (Enter for 1): " if enter else "\nChoose: ").lower()
+            if enter and not answer:
+                answer = "1"
             if answer == "q" or (top and answer == "0"):
                 raise _Quit
             if answer in ("0", "b"):
@@ -128,6 +134,21 @@ class Menu:
                 return True
             if answer:
                 print(f'"{clean(answer)}" isn\'t one of the choices.')
+
+    def _stay_open(self, show: Callable[[], None]) -> None:
+        """Show a menu again after each choice that only looks at something. Those set `stay`."""
+        self.stay = True
+        while self.stay:
+            self.stay = False
+            show()
+
+    def _website(self, sites: list[websites.Site]) -> list[Option]:
+        """The choice to visit them, when there are any."""
+        def visit() -> None:
+            websites.visit(sites, self.reporter)
+            self.stay = True
+        label = "Visit the website" if len(sites) == 1 else "Visit the websites of the teams"
+        return [(f"{label}: {clean(', '.join(site.url for site in sites))}", visit)] if sites else []
 
     def _do(self, action: Callable[[], object]) -> None:
         """Do something from the menu. A problem is shown, and the menu goes on."""
@@ -161,7 +182,7 @@ class Menu:
                     ("Download and install an XWAU-related mod", self.mods),
                     ("Import a mod into OpenXWA", self.import_mod),
                     ("Play", self.play),
-                    ("Remove mods and downloads", self.remove),
+                    ("Remove mods, imports, the game, OpenXWA or downloads", self.remove),
                     ("Folders: see and choose where things go", self.folders),
                     ("Check this computer", lambda: self._run("doctor")),
                 ], top=True)
@@ -172,8 +193,7 @@ class Menu:
         config = self.config
         print(f"\nxwa-drydock\n  Folder: {clean(config.root)} ({human_size(disk.free_space(config.root))} free)")
         print(f"  Game:   {self._game(config) or 'not extracted yet'}")
-        mods = [f"{installed.current.mod_id} {installed.current.version}"
-                for installed in workflow.installed_folders(config.root)]
+        mods = [installed.current.label for installed in workflow.installed_folders(config.root)]
         print(f"  Mods:   {clean(', '.join(mods)) or 'none installed'}")
 
     @staticmethod
@@ -217,19 +237,22 @@ class Menu:
     # 2. OpenXWA
 
     def openxwa(self) -> None:
+        self._stay_open(self._show_openxwa)
+
+    def _show_openxwa(self) -> None:
         builds = openxwa.builds(self.config.root)
         print("\nOpenXWA is a separate project: an open-source engine that runs the game on Linux, also with mods.\n"
-              f"Its page: {openxwa.PAGE_URL}")
+              "It keeps its settings, pilots and imported mods in its own place.")
         for build in builds:
             print(f"  Installed: {clean(build.program)}")
         if not builds:
             print("  None is installed by this tool. One that you already have works too.")
         print(f"  It goes to {clean(self.config.root / openxwa.FOLDER)}")
         self._choose([
-            ("Development build: newest, plays imported mods, may have new bugs",
-             lambda: self._run("openxwa", "install")),
-            ("Regular release: steadier, but may not play imported mods yet",
-             lambda: self._run("openxwa", "install", "--channel", "stable"))])
+            *self._website([websites.OPENXWA]),
+            ("Regular release: steadier", lambda: self._run("openxwa", "install")),
+            ("Development build: newest features, may have new bugs",
+             lambda: self._run("openxwa", "install", "--channel", "development"))])
 
     # 3. Mods
 
@@ -248,10 +271,16 @@ class Menu:
                      workflow.version_status(version, root, folders) or "-", names[version]] for version in versions]
             header, _, *lines = table.render(["Mod", "Type", "Size", "Status", "Name"], rows, right={2}).splitlines()
             print(f"\n      {header}", end="")
-            again = self._choose([(line, lambda version=version: self._mod(catalogue, version, names[version], sizes))
+            again = self._choose([(line, lambda version=version: self._stay_open(
+                                       lambda: self._show_mod(catalogue, version, names[version], sizes)))
                                   for line, version in zip(lines, versions)])
 
-    def _mod(self, catalogue: Catalogue, version: ModVersion, name: str, sizes: dict[ModVersion, int | None]) -> None:
+    def _preview(self, spec: str) -> None:
+        self._run("install", spec, "--dry-run")
+        self.stay = True
+
+    def _show_mod(self, catalogue: Catalogue, version: ModVersion, name: str,
+                  sizes: dict[ModVersion, int | None]) -> None:
         config, spec = self.config, f"{version.mod_id}@{version.version}"
         print(f"\n{clean(version.label)}: {clean(name)}")
         steps = chain(catalogue, version)
@@ -265,7 +294,8 @@ class Menu:
         if plan and plan.installed:
             folder = plan.installed
             print(f"  Installed in {clean(folder)}")
-            self._choose([("Check it for damage", lambda: self._run("verify", folder.name)),
+            self._choose([*self._website(websites.of_versions(catalogue, [version])),
+                          ("Check it for damage", lambda: self._run("verify", folder.name)),
                           ("Install it again", lambda: self._run("install", spec, "--reinstall")),
                           ("Remove it", lambda: self._remove(remove.find(folder.name, config.root)))])
             return
@@ -275,19 +305,17 @@ class Menu:
         size = human_size(None if None in known else sum(known))
         packages = f"{len(missing)} package{'s' * (len(missing) > 1)}"
         print(f"  Download: {f'{size}, {packages}' if missing else 'already here'}")
-        options: list[Option] = []
+        options = self._website(websites.of_versions(catalogue, wanted))
         if plan:
             print(f"  Goes to:  {clean(plan.steps[-1].target)}")
-            options += [("Download and install" if missing else "Install", lambda: self._run("install", spec)),
-                        ("Preview the steps, change nothing" if missing else
-                         "Preview and check everything, change nothing", lambda: self._run("install", spec, "--dry-run"))]
+            options += [("Preview (dry run): where the files and mods will go", lambda: self._preview(spec)),
+                        ("Download and install" if missing else "Install", lambda: self._run("install", spec))]
         if missing:
-            options.append(("Download only", lambda: self._download(missing, size)))
+            options.append(("Download only", lambda: self._download(missing)))
         self._choose(options)
 
-    def _download(self, missing: list[ModVersion], size: str) -> None:
-        if self._confirm(f"Download {size} to {clean(self.config.root / 'downloads')}?"):
-            self._run("download", *(f"{version.mod_id}@{version.version}" for version in missing))
+    def _download(self, missing: list[ModVersion]) -> None:
+        self._run("download", *(f"{version.mod_id}@{version.version}" for version in missing))
 
     # 4. Importing
 
@@ -304,7 +332,7 @@ class Menu:
               "is, and choose the folder of the installed mod:")
         for installed in folders:
             print(f"  {clean(installed.folder)}")
-        print("With the development build of OpenXWA from this tool, you can import from here.")
+        print("With OpenXWA from this tool, you can import from here.")
 
     def _import_option(self, installed: state.Installed) -> Option:
         name = installed.folder.name
@@ -320,10 +348,12 @@ class Menu:
         if not openxwa.builds(self.config.root):
             print("\nThis tool has no OpenXWA in the main folder yet. Get it first, or start the one that you have.")
             return
-        mods = openxwa.imported_mods(openxwa.default_mods_folder())
-        print(f"\nOpenXWA: {clean(openxwa.build_to_import(self.config.root).program)}")
-        self._choose([*((f"Play {clean(mod.name)}", lambda mod=mod: self._run("play", mod.name)) for mod in mods),
-                      ("Start OpenXWA with what is chosen in its options", lambda: self._run("play"))])
+        kinds = {"stable": "regular release", "development": "development build"}
+        print("\nThe build that you played last comes first. To switch mods, open OpenXWA Options in the game, and\n"
+              "there the Mods tab.")
+        self._choose([(f"Play OpenXWA {clean(build.version)} ({kinds[openxwa.channel(build)]})",
+                       lambda build=build: self._run("play", "--build", build.version))
+                      for build in openxwa.builds_to_play(self.config)], enter=True)
 
     # 6. Removing
 
@@ -334,14 +364,14 @@ class Menu:
             if not targets:
                 print("\nThere is nothing to remove.")
                 return
-            print("\nThe untouched game, OpenXWA and mods imported into OpenXWA aren't in this list.")
+            print("\nEach one is deleted on its own, and you are asked first.")
             again = self._choose([
                 (f"{clean(target.path.name)}  ({clean(target.label)}, {human_size(target.size)})",
                  lambda target=target: self._remove(target)) for target in targets])
 
     def _remove(self, target: remove.Target) -> None:
         name = target.path.name
-        if target.is_mod and target.pilots:
+        if target.what is remove.What.MOD and target.pilots:
             print(f"\n{clean(target.path)} has {len(target.pilots)} pilot file{'s' * (len(target.pilots) > 1)}.")
             self._choose([("Remove the mod, keep a copy of the pilots", lambda: self._run("remove", name)),
                           ("Remove the mod and the pilots", lambda: self._run("remove", name, "--discard-pilots"))])

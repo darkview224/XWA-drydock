@@ -24,9 +24,8 @@ from .config import Config
 from .errors import XwaError
 from .ui import Reporter, clean, human_size
 
-PAGE_URL = "https://github.com/elyosh/OpenXWA"
 RELEASES_URL = "https://api.github.com/repos/elyosh/OpenXWA/releases"
-CHANNELS = {"development": "tags/development", "stable": "latest"}
+CHANNELS = {"stable": "latest", "development": "tags/development"}
 FOLDER = "OpenXWA"
 PROGRAM = "OpenXWA"
 IMPORTER = "xwa_mod_import"
@@ -188,10 +187,17 @@ def imported_mods(mods: Path) -> list[Path]:
     return sorted(path.parent for path in mods.glob("*/mod.yaml") if is_finished(path.parent))
 
 
-def play_command(root: Path, vanilla: Path, mod: Path | None) -> list[str]:
+def builds_to_play(config: Config) -> list[Build]:
+    """The installed builds: the one that was played last, else the one that imports, and then the others."""
+    installed = builds(config.root)[::-1]
+    first = (next((build for build in installed if build.version == config.last_played), None)
+             or build_to_import(config.root))
+    return [first, *(build for build in installed if build != first)]
+
+
+def play_command(build: Build, vanilla: Path, mod: Path | None) -> list[str]:
     """How to start OpenXWA. Without a mod, it uses the one that is chosen in its options."""
     game.check_vanilla(vanilla)
-    build = build_to_import(root)       # a build with the importer can play what it makes
     return [str(build.program), "--game-data", str(vanilla), *(["--mod", str(mod)] if mod else [])]
 
 
@@ -232,7 +238,7 @@ def import_command(build: Build, installed: state.Installed, target: Path, vanil
     game.check_vanilla(vanilla)
     if build.importer is None:
         raise XwaError(f"OpenXWA {clean(build.version)} came without its importer. "
-                       "Get the development build with: xwa-drydock openxwa install")
+                       "Get a build that has it with: xwa-drydock openxwa install")
     # The importer goes on with what an unfinished import has done, but it wants --replace for that.
     replace = replace or is_finished(target) is False
     if target.is_dir() and any(target.iterdir()) and not replace:
@@ -353,10 +359,15 @@ def run_import(command: list[str], target: Path, reporter: Reporter) -> None:
                    "Import again to go on from there. The Mods tab of OpenXWA Options runs the same import.")
 
 
+def channel(build: Build) -> str:
+    """Releases have a version such as 1.2.3, and development builds the name of a commit."""
+    return "stable" if "." in build.version else "development"
+
+
 def newer_build(build: Build) -> str | None:
-    """The version of the development build, when this build is the newest of no channel."""
+    """The newest version in the build's own channel, when this build is the newest of no channel."""
     try:
-        versions = {channel: latest(channel).version for channel in CHANNELS}
+        versions = {name: latest(name).version for name in CHANNELS}
     except XwaError:
         return None
-    return None if build.version in versions.values() else versions["development"]
+    return None if build.version in versions.values() else versions[channel(build)]

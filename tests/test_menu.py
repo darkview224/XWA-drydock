@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -40,7 +41,7 @@ def test_quit_and_wrong_answers(world, use_menu):  # noqa: F811
 
 
 def test_install_from_the_list(world, use_menu):  # noqa: F811
-    code, out, err = use_menu("3", "2", "1", "y", "", "", "y", "0", "q")
+    code, out, err = use_menu("3", "2", "2", "y", "", "", "y", "0", "q")
     assert code == 0, err
     assert "Needs:    NEBULA 1.0" in out and "2 packages" in out
     assert f"Command: xwa-drydock --config {world.config_file} install NEBULA@1.1" in out
@@ -49,7 +50,8 @@ def test_install_from_the_list(world, use_menu):  # noqa: F811
 
 
 def test_preview_download_and_cancel(world, use_menu):  # noqa: F811
-    use_menu("3", "2", "2", "q")
+    _, out, _ = use_menu("3", "2", "1", "0", "q")
+    assert out.count("Preview (dry run)") == 2 and "This was a preview" in out
     assert not world.root.exists()
     use_menu("3", "2", "3", "n", "q")
     assert not world.root.exists()
@@ -199,8 +201,8 @@ def test_both_kinds_of_openxwa(world, use_menu, monkeypatch):  # noqa: F811
         asked.append(channel)
         raise XwaError("no network")
     monkeypatch.setattr(openxwa, "latest", latest)
-    use_menu("2", "1", "2", "2", "0")
-    assert asked == ["development", "stable"]
+    use_menu("2", "2", "2", "3", "0")
+    assert asked == ["stable", "development"]
 
 
 def test_install_again_without_downloading(world, use_menu, monkeypatch):  # noqa: F811
@@ -208,29 +210,28 @@ def test_install_again_without_downloading(world, use_menu, monkeypatch):  # noq
         raise XwaError("the disk is full")
     working = workflow.run_plan
     monkeypatch.setattr(workflow, "run_plan", broken)
-    code, out, err = use_menu("3", "1", "1", "y", "", "y", "0", "0")
+    code, out, err = use_menu("3", "1", "2", "y", "", "y", "0", "0")
     assert code == 0 and "the disk is full" in err and "The downloads are kept" in err and world.folders() == []
     monkeypatch.setattr(workflow, "run_plan", working)
     for package in world.server.glob("*.zip"):
         package.unlink()
-    code, out, err = use_menu("3", "1", "1", "", "y", "0", "0")
-    assert "already here" in out and "  1  Install\n" in out and "Downloading" not in err
+    code, out, err = use_menu("3", "1", "2", "", "y", "0", "0")
+    assert "already here" in out and "  2  Install\n" in out and "Downloading" not in err
     assert world.layers("NEBULA") == ["NEBULA 1.0"]
 
 
 def test_play(world, use_menu, monkeypatch):  # noqa: F811
     monkeypatch.setenv("XDG_DATA_HOME", str(world.folder / "data"))
     assert "Get it first" in use_menu("5", "0")[1]
-    program = world.root / "OpenXWA/1/game/OpenXWA"
-    program.parent.mkdir(parents=True)
-    program.touch()
-    for name, text in (("moon-1", "complete: true"), ("half-1", "complete: false")):
-        (world.folder / "data/TotallyOpen/OpenXWA/mods" / name).mkdir(parents=True)
-        (world.folder / "data/TotallyOpen/OpenXWA/mods" / name / "mod.yaml").write_text(text)
+    programs = {version: world.root / "OpenXWA" / version / "game/OpenXWA" for version in ("old", "new")}
+    for number, program in enumerate(programs.values(), 1):
+        program.parent.mkdir(parents=True)
+        program.touch()
+        os.utime(program.parent.parent, (number, number))
     calls = []
     monkeypatch.setattr(openxwa, "play", calls.append)
     monkeypatch.setenv("DISPLAY", ":0")
-    code, out, _ = use_menu("5", "1", "5", "2", "0")
-    assert code == 0 and "half-1" not in out and str(program) in out
-    start = [str(program), "--game-data", str(world.vanilla)]
-    assert calls == [[*start, "--mod", str(world.folder / "data/TotallyOpen/OpenXWA/mods/moon-1")], start]
+    code, out, _ = use_menu("5", "", "5", "2", "5", "", "5", "2", "0")
+    assert code == 0 and "Enter for 1" in out and "1  Play OpenXWA new (development build)" in out
+    start = {version: [str(program), "--game-data", str(world.vanilla)] for version, program in programs.items()}
+    assert calls == [start["new"], start["old"], start["old"], start["new"]]

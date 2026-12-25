@@ -5,6 +5,8 @@ import io
 import json
 import os
 import tarfile
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -113,12 +115,12 @@ def test_the_regular_release_beside_the_development_build(github, run, tmp_path,
         return fetch(url, **options)
     monkeypatch.setattr(net, "fetch", fetch_channel)
 
-    assert run("openxwa", "install", "--yes", "--channel", "stable") == 0
+    assert run("openxwa", "install", "--yes") == 0
     assert urls == [openxwa.RELEASES_URL + "/latest"]
     assert "no command-line importer" in capsys.readouterr().err
     assert run("openxwa", "import") == 1
-    assert "Get the development build" in capsys.readouterr().err
-    assert run("openxwa", "install", "--yes") == 0
+    assert "Get a build that has it" in capsys.readouterr().err
+    assert run("openxwa", "install", "--yes", "--channel", "development") == 0
     os.utime(root / "OpenXWA/1.0", (2**31, 2**31))
     assert [build.version for build in openxwa.builds(root)] == ["abc1234", "1.0"]
     capsys.readouterr()
@@ -133,6 +135,34 @@ def test_the_regular_release_beside_the_development_build(github, run, tmp_path,
 def test_newer_build(github, tmp_path):
     assert openxwa.newer_build(openxwa.Build("abc1234", tmp_path)) is None
     assert openxwa.newer_build(openxwa.Build("old", tmp_path)) == "abc1234"
+
+
+def test_newer_build_of_the_same_kind(tmp_path, monkeypatch):
+    newest = {"stable": SimpleNamespace(version="0.2.0"), "development": SimpleNamespace(version="8332027")}
+    monkeypatch.setattr(openxwa, "latest", newest.get)
+    assert openxwa.newer_build(openxwa.Build("0.1.0", tmp_path)) == "0.2.0"
+    assert openxwa.newer_build(openxwa.Build("1234567", tmp_path)) == "8332027"
+
+
+def test_play_starts_the_build_that_was_played_last(run, tmp_path, monkeypatch, capsys):
+    root = tmp_path / "root"
+    make_game(root / "vanilla")
+    for number, version in enumerate(("0.1.0", "abc1234", "def5678"), 1):
+        for name in ("game/OpenXWA", "tools/xwa_mod_import"):
+            path = root / "OpenXWA" / version / name
+            path.parent.mkdir(parents=True)
+            path.touch()
+        os.utime(root / "OpenXWA" / version, (number, number))
+    started = []
+    monkeypatch.setattr(openxwa, "play", lambda command: started.append(Path(command[0]).parts[-3]))
+    monkeypatch.setenv("DISPLAY", ":0")
+    assert run("play") == run("play", "--build", "0.1.0") == run("play") == 0
+    assert run("play", "--build", "abc1234", "--show-command") == 0     # nothing was played
+    assert run("play") == 0
+    assert started == ["def5678", "0.1.0", "0.1.0", "0.1.0"]
+    assert run("play", "--build", "9") == 1 and "Installed are: 0.1.0, def5678, abc1234" in capsys.readouterr().err
+    assert run("remove", "0.1.0", "--yes") == run("play") == 0
+    assert started[-1] == "def5678"
 
 
 def test_failing_importer(github, run, tmp_path, monkeypatch, capsys):

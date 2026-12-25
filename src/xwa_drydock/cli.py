@@ -12,7 +12,7 @@ import textwrap
 from collections.abc import Callable
 from pathlib import Path
 
-from . import __version__, components, disk, engine, menu, openxwa, remove, state, table, workflow
+from . import __version__, components, disk, engine, menu, openxwa, remove, state, table, websites, workflow
 from . import config as settings
 from .config import Config
 from .errors import Cancelled, PackageError, XwaError
@@ -123,7 +123,7 @@ def _step_effect(step: Step, new: set[Path], vanilla: Path) -> str:
     source = "the untouched game" if step.base == vanilla else clean(step.base.name)
     if step.base == step.target:
         there = None if step.target in new else state.read(step.target)
-        now = f", which now has {clean(there.current.mod_id)} {clean(there.current.version)}" if there else ""
+        now = f", which now has {clean(there.current.label)}" if there else ""
         return f"Updates the {'new ' if step.target in new else ''}folder {target}{now}."
     if step.keep_old:
         return (f"Makes the folder {target} again, from a copy of {source}. "
@@ -138,11 +138,17 @@ def _show_plan(plan: Plan, config: Config, show: Callable[[str], None], *, offli
     sizes = workflow.package_sizes([step.version for step in plan.steps], root, ask_servers=not offline)
     missing = workflow.missing_packages([step.version for step in plan.steps], root)
     new: set[Path] = set()
-    show(f"\nThe steps, in {clean(root)}:")
-    for number, step in enumerate(plan.steps, 1):
+    show("\nThese files are downloaded:" if missing else "\nThese files are downloaded already:")
+    for step in plan.steps:
         version = step.version
         size = f"{human_size(sizes[version])} to download" if version in missing else "already downloaded"
-        show(f"\n  {number}. {_name(version)} ({version.kind.value}), {size}")
+        show(f"\n  {clean(version.file_name)}, {size}")
+        show(f"     to {clean(workflow.package_path(root, version))}")
+    show("\nThen these mods are installed:")
+    for number, step in enumerate(plan.steps, 1):
+        version = step.version
+        show(f"\n  {number}. {_name(version)} ({version.kind.value})")
+        show(f"     to {clean(step.target)}")
         show(f"     {_step_effect(step, new, config.vanilla_folder)}")
         if (not plan.name and step.replaces and not step.keep_old and step.target not in new
                 and version.prerequisite_id and version.prerequisite_id.casefold() != version.mod_id.casefold()):
@@ -225,10 +231,25 @@ def cmd_download(args: argparse.Namespace, config: Config, reporter: Reporter) -
     for text in args.mods:
         target = find(catalogue, text)
         versions += chain(catalogue, target) if args.with_prerequisites else [target]
-    verified = workflow.download_packages(dict.fromkeys(versions), config.root, reporter)
+    versions = list(dict.fromkeys(versions))
+    reporter.assume_yes = args.yes or not sys.stdin.isatty()    # a script needs no --yes to download
+    websites.announce(websites.of_versions(catalogue, versions), reporter)
+    _confirm_download(catalogue, versions, config, reporter)
+    verified = workflow.download_packages(versions, config.root, reporter)
     for version, checked in verified.items():
         print(f"{clean(workflow.package_path(config.root, version))}  ({'verified' if checked else 'not verified'})")
     return 0
+
+
+def _confirm_download(catalogue: Catalogue, versions: list[ModVersion], config: Config, reporter: Reporter) -> None:
+    """Ask before downloading what isn't there. That goes by the websites of the teams that made it."""
+    missing = workflow.missing_packages(versions, config.root)
+    if not missing:
+        return
+    sizes = workflow.package_sizes(missing, config.root, ask_servers=True).values()
+    size = human_size(None if None in sizes else sum(sizes))
+    question = f"Download {len(missing)} package{'s' if len(missing) > 1 else ''}, {size}?"
+    websites.confirm_download(websites.of_versions(catalogue, missing), question, reporter)
 
 
 def _downloaded(text: str, config: Config, reporter: Reporter) -> tuple[ModVersion, Path]:
@@ -296,14 +317,26 @@ def cmd_root(args: argparse.Namespace, config: Config, reporter: Reporter) -> in
     return 0
 
 
+# What to know before it is deleted
+_REMOVAL = {
+    remove.What.MOD: "The whole folder is deleted, with its settings, screenshots and everything else in it.",
+    remove.What.IMPORT: "The installed mod that it was made from isn't touched, and can be imported again, which takes "
+                        "long. If this one is chosen in OpenXWA Options, on the Mods tab, choose another one there.",
+    remove.What.GAME: "OpenXWA needs this folder to play and to import, and so does installing another full mod. The "
+                      "installed mods stay. To have it again, extract it from the GOG installer.",
+    remove.What.OPENXWA: "OpenXWA keeps its settings, its pilots and the imported mods elsewhere, and they stay.",
+}
+
+
 def cmd_remove(args: argparse.Namespace, config: Config, reporter: Reporter) -> int:
     reporter.assume_yes = args.yes
     workflow.recover(config.root, reporter)
+    remove.recover_imports(config.root, reporter)
     target = remove.find(args.name, config.root)
     remove.check(target, config)
     reporter.info(f"{clean(target.path)}: {clean(target.label)}, {human_size(target.size)}")
-    if target.is_mod:
-        reporter.info("The whole folder is deleted, with its settings, screenshots and everything else in it.")
+    if target.what in _REMOVAL:
+        reporter.info(_REMOVAL[target.what])
         if target.pilots:
             reporter.info("The pilots are deleted too." if args.discard_pilots
                           else f"The pilots are copied to {clean(config.root / remove.PILOTS)} first.")
@@ -354,8 +387,10 @@ def cmd_install(args: argparse.Namespace, config: Config, reporter: Reporter) ->
         return _dry_run(args, plan, config, reporter)
 
     versions = [step.version for step in plan.steps]
-    if not args.offline and (missing := workflow.missing_packages(versions, config.root)):
-        reporter.confirm(f"Download {len(missing)} package{'s' if len(missing) > 1 else ''}?")
+    sites = websites.of_versions(catalogue, versions)
+    websites.announce(sites, reporter)
+    if not args.offline:
+        _confirm_download(catalogue, versions, config, reporter)
     verified = workflow.download_packages(versions, config.root, reporter, offline=args.offline)
     # Only the file itself shows whether a "plain zip" is one.
     if (final := make_plan()) != plan:
@@ -380,6 +415,7 @@ def cmd_install(args: argparse.Namespace, config: Config, reporter: Reporter) ->
     if plan.steps[-1].base:   # a plain zip isn't a game
         print("To play it in OpenXWA, import this folder: Mods tab of OpenXWA Options, "
               "or \"xwa-drydock openxwa import\".")
+    websites.remind(sites, reporter)
     return 0
 
 
@@ -390,24 +426,54 @@ def _dry_run(args: argparse.Namespace, plan: Plan, config: Config, reporter: Rep
         for entry in prepared:
             if not entry.package:
                 continue
-            _show_open_choices(entry, print)
+            print(f"\n{_name(entry.step.version)}, checked:")
             for warning in entry.review():
                 reporter.warn(warning)
-            print(f"  All components: xwa-drydock components {_spec(entry.step.version)}")
             if _document(entry, "license"):
-                print(f"  License:        xwa-drydock read {_spec(entry.step.version)}")
+                print(f"  License: xwa-drydock read {_spec(entry.step.version)}")
             engine.preflight(entry.package, entry.choices)
             print("  Every file and script command of the selected components can be installed.")
         size = sum(entry.install_size for entry in prepared)
+    print(f"\nAfterwards, in {clean(config.root)}:")
+    for line in _folder_lines(plan, config):
+        print(line)
     if len(here) == len(plan.steps):
         free = human_size(disk.free_space(config.root))
         print(f"\nInstalling takes at least {human_size(size)}. Free space: {free}.")
     else:
         names = ", ".join(_name(step.version) for step in plan.steps if step not in here)
-        print(f"\nNot known before the download of {names}: the components, the installed size, and whether "
-              "everything in it can be installed.")
+        print(f"\nNot known before the download of {names}: the installed size, and whether everything in it can be "
+              "installed.")
     print("\nThis was a preview. Nothing was changed.")
     return 0
+
+
+def _folder_lines(plan: Plan, config: Config) -> list[str]:
+    """Every game folder as it will be after the installation."""
+    vanilla = config.vanilla_folder
+    contents: dict[Path, list[str]] = {}
+    status: dict[Path, str] = {}
+    for step in plan.steps:
+        if step.target not in contents:
+            there = state.read(step.target) if step.target.is_dir() else None
+            status[step.target] = "new" if not step.replaces else "made again" if step.keep_old else "updated"
+            if step.base is None:
+                start = []
+            elif step.base == vanilla:
+                start = ["the game"]
+            elif step.base == step.target:
+                start = [clean(there.current.label)] if there else []
+            else:
+                start = [f"a copy of {clean(step.base.name)}"]
+            contents[step.target] = start
+        contents[step.target].append(_name(step.version))
+    rows = []
+    if vanilla.parent == config.root:
+        rows.append([clean(vanilla.name), "unchanged", "the untouched game"])
+    rows += [[clean(installed.folder.name), "unchanged", clean(installed.current.label)]
+             for installed in workflow.installed_folders(config.root) if installed.folder not in contents]
+    rows += [[clean(folder.name), status[folder], " + ".join(parts)] for folder, parts in contents.items()]
+    return [f"  {line}" for line in table.render(["Folder", "", "What is in it"], rows).splitlines()]
 
 
 def _document(entry: Prepared, name: str) -> str | None:
@@ -519,11 +585,15 @@ def cmd_openxwa_install(args: argparse.Namespace, config: Config, reporter: Repo
         reporter.info(f"{clean(asset.name)}  {human_size(asset.size)}  {'SHA-256' if asset.sha256 else 'no hash'}")
     if not release.tools:
         reporter.warn("This release has no command-line importer. It may not play imported mods.")
-    reporter.confirm(f"Install OpenXWA {clean(release.version)} in {clean(config.root / openxwa.FOLDER)}?")
+    sites = [websites.OPENXWA]
+    websites.announce(sites, reporter)
+    websites.confirm_download(
+        sites, f"Install OpenXWA {clean(release.version)} in {clean(config.root / openxwa.FOLDER)}?", reporter)
     build = openxwa.install(release, config.root, reporter)
     print(f"OpenXWA {clean(build.version)} is installed. Start it with:")
     print(f"  {shlex.quote(str(build.program))}")
     print(f"At the first start, choose the untouched game: {clean(config.vanilla_folder)}")
+    websites.remind(sites, reporter)
     return 0
 
 
@@ -539,7 +609,8 @@ def cmd_openxwa_import(args: argparse.Namespace, config: Config, reporter: Repor
         return 0
     if newer := openxwa.newer_build(build):
         reporter.warn(f"There is a newer build, {clean(newer)}. If OpenXWA has updated itself, the importer here "
-                      f"({clean(build.version)}) may not match it: run \"xwa-drydock openxwa install\" first.")
+                      f"({clean(build.version)}) may not match it. Get the new one first, with:\n"
+                      f"  xwa-drydock openxwa install --channel {openxwa.channel(build)}")
     if openxwa.is_finished(target) is False:
         reporter.info("The last import wasn't finished. This one uses what it has done.")
     if not openxwa.has_display():
@@ -553,6 +624,13 @@ def cmd_openxwa_import(args: argparse.Namespace, config: Config, reporter: Repor
 
 
 def cmd_play(args: argparse.Namespace, config: Config, reporter: Reporter) -> int:
+    choices = openxwa.builds_to_play(config)
+    build = choices[0]
+    if args.build is not None:
+        build = next((build for build in choices if build.version.casefold() == args.build.casefold()), None)
+        if build is None:
+            names = ", ".join(clean(build.version) for build in choices)
+            raise XwaError(f'There is no OpenXWA "{clean(args.build)}" here. Installed are: {names}')
     mod = None
     if args.mod is not None:
         mods = openxwa.imported_mods(openxwa.default_mods_folder())
@@ -560,13 +638,15 @@ def cmd_play(args: argparse.Namespace, config: Config, reporter: Reporter) -> in
         if mod is None:
             names = ", ".join(clean(folder.name) for folder in mods) or "none"
             raise XwaError(f'There is no imported mod "{clean(args.mod)}". Imported are: {names}')
-    command = openxwa.play_command(config.root, config.vanilla_folder, mod)
+    command = openxwa.play_command(build, config.vanilla_folder, mod)
+    if not args.show_command:
+        settings.remember_played(config.path, build.version)
     if args.show_command or not openxwa.has_display():
         if not args.show_command:
             reporter.info("There is no display here, such as over SSH. On the desktop, start it with:")
         print(clean(shlex.join(command)))
         return 0
-    reporter.info(f"Starting {clean(command[0])}")
+    reporter.info(f"Starting OpenXWA {clean(build.version)}")
     openxwa.play(command)
     return 0
 
@@ -615,6 +695,7 @@ def _parser() -> argparse.ArgumentParser:
     added = command("download", cmd_download, "download packages without installing them")
     added.add_argument("mods", metavar="MOD", nargs="+", help="ModId or ModId@Version")
     added.add_argument("--with-prerequisites", action="store_true", help="also what must be installed before it")
+    added.add_argument("--yes", action="store_true", help="don't ask anything")
 
     added = command("components", cmd_components, "show the components of a downloaded package")
     added.add_argument("mod", metavar="MOD", help="ModId or ModId@Version")
@@ -640,22 +721,24 @@ def _parser() -> argparse.ArgumentParser:
     added = command("verify", cmd_verify, "look for damage in installed folders")
     added.add_argument("folder", metavar="FOLDER|MOD", nargs="?", help="default: all of them")
 
-    added = command("remove", cmd_remove, "delete an installed mod or a downloaded package")
-    added.add_argument("name", metavar="NAME", help="folder name, ModId, or file name of a package")
+    added = command("remove", cmd_remove, "delete a mod, an import, the untouched game, OpenXWA or a package")
+    added.add_argument("name", metavar="NAME", help="name of a folder or an import, ModId, vanilla, OpenXWA or its "
+                                                   "version, or file name of a package")
     added.add_argument("--discard-pilots", action="store_true", help="don't keep a copy of the pilots")
     added.add_argument("--yes", action="store_true", help="don't ask anything")
 
     added = command("play", cmd_play, "start OpenXWA")
     added.add_argument("mod", metavar="MOD", nargs="?",
                        help="folder name of an imported mod. Default: what is chosen in OpenXWA")
+    added.add_argument("--build", metavar="VERSION", help="which OpenXWA to start. Default: the one played last")
     added.add_argument("--show-command", action="store_true", help="only print the command that starts it")
 
     group = commands.add_parser("openxwa", help="get OpenXWA, and import an installed mod into it")
     commands = group.add_subparsers(dest="openxwa_command", metavar="COMMAND", required=True)
 
     added = command("install", cmd_openxwa_install, "download OpenXWA and its importer")
-    added.add_argument("--channel", choices=list(openxwa.CHANNELS), default="development",
-                       help="stable: the regular release. Default: development, which has the importer")
+    added.add_argument("--channel", choices=list(openxwa.CHANNELS), default="stable",
+                       help="development: the newest build. Default: stable, the regular release")
     added.add_argument("--yes", action="store_true", help="don't ask anything")
 
     added = command("import", cmd_openxwa_import, "make an OpenXWA mod from an installed folder")

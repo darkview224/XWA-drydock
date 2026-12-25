@@ -153,12 +153,16 @@ def _parse_mod(entry: object, problems: list[str]) -> Mod:
             versions.append(_parse_version(version, mod_id, found))
         except XwaError as error:
             found.append(f"version number {number} left out: {error}")
+    url = _note(fields, "Url").strip()
+    if url and (not _is_web_url(url) or " " in url):
+        found.append(f'the website "{url}" is not an http or https address')
+        url = ""
     problems += [f"{mod_id}: {problem}" for problem in found]
     if not versions:
         raise XwaError(f"{mod_id} has no usable version")
     return Mod(
         mod_id=mod_id, name=_note(fields, "Name") or mod_id, base_key=_note(fields, "BaseKey"),
-        short_name=_note(fields, "ShortName"), company=_note(fields, "Company"), url=_note(fields, "Url"),
+        short_name=_note(fields, "ShortName"), company=_note(fields, "Company"), url=url,
         versions=tuple(versions),
     )
 

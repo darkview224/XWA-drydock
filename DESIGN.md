@@ -57,8 +57,9 @@ An installed folder has `.xwa-drydock.json`: what was installed in it, in order.
 | `config`, `state` | settings; the record in an installed folder; lock |
 | `gog` | runs innoextract |
 | `workflow` | plans and runs installs |
+| `websites` | names the teams' websites, and opens them in the browser |
 | `openxwa` | OpenXWA download and import |
-| `remove` | deletes installed mods and downloaded packages |
+| `remove` | deletes installed and imported mods, the game, OpenXWA builds and packages |
 | `cli` | arguments and commands |
 | `menu` | the numbered menu, when there is no command |
 
@@ -191,7 +192,8 @@ def check_requirements(package, folder: Path) -> list[str]       # the ones that
 def install(package, choices, folder: Path, reporter, log: Callable[[str], None]) -> None
 
 # config.py
-@dataclass class Config: root: Path; vanilla: Path | None; catalogue_url: str; path: Path (the file)
+@dataclass class Config: root: Path; vanilla: Path | None; catalogue_url: str; path: Path (the file);
+                         last_played: str | None (version of an OpenXWA build)
 def load(path: Path | None = None) -> Config         # $XDG_CONFIG_HOME/xwa-drydock/config.json
 def with_overrides(config, *, root, list_url) -> Config    # options and environment; never saved
 def save(config) -> None
@@ -313,28 +315,52 @@ the old folder to `.previous-`, rename the built folder into place, delete
 the previous one. `--reinstall` of a full mod keeps the old folder as
 `<name>.before-<time>`, because it can hold pilots.
 
-`play` starts the newest build with an importer, as that one can play what it makes. `--mod`
-locks the choice of mods in OpenXWA's options, so there is also a start without it.
+`play` starts the build that was played last, which the setting `last_played` keeps. Before that, or when that build
+is gone, it is the newest one with an importer, as that one can play what it makes. The menu lists only builds, with
+this one as number 1. `--mod` locks the choice of mods in OpenXWA's options, so `play` adds it only for a named mod.
 
 ## Removing
 
-`remove` takes only what `state.scan` finds in the root, and packages in `downloads`,
-by name. It refuses a link, a folder with the untouched game in it, and a folder with a
-`mod.yaml`: OpenXWA's mods folder can be set to an installed folder, and then the
-imported mod is in there. Under the lock, the pilots (`*.plt`) are copied to
+`remove` takes, by name, only: what `state.scan` finds in the root, packages in `downloads`, `<root>/vanilla` when
+it has the game, builds of OpenXWA in the root, and folders in OpenXWA's default mods folder whose `mod.yaml` begins
+with the importer's own line. A game elsewhere and mods made by hand are the user's.
+
+It refuses a link, a folder with the untouched game in it, and a folder with an imported mod in it: OpenXWA's mods
+folder can be set to an installed folder. Under the lock, the pilots (`*.plt`) are copied to
 `pilots`, the folder is renamed to `.previous-`, and then deleted. So `recover`
-brings it back or finishes the job after an interrupted run.
+brings it back or finishes the job after an interrupted run. The game, builds and imports have no record
+of this tool. They are moved into a `.partial-` folder beside them instead, which `recover` deletes. For imports
+that is in OpenXWA's mods folder, which `remove` checks too.
 
 ## The menu
 
 The menu only shows and asks. Whatever changes something is a normal command line, which
 is shown and given to `cli.main`, so checks, questions and messages are the same. After a
-command or a problem the menu goes on. The end of the input quits it. Without a terminal
-there is no menu, and a missing command stays an error.
+command or a problem the menu goes on. Only visiting a website isn't a command. The end of the input quits it.
+Without a terminal there is no menu, and a missing command stays an error.
 
 `root` in the settings is changed only by the command `root`. Nothing is moved: the
 untouched game keeps its own setting. The home folder, `/`, and folders in the game or in a mod
 are refused.
+
+## The preview
+
+`install --dry-run` shows the path of each download and of each installed mod, and the folders as they will be.
+Packages that are downloaded already are also checked, as before an installation.
+
+## The websites of the teams
+
+Each mod in the mod list has a `Url` and a `Company`. `install` and `download` show them in a notice
+before the first download, and `install` again at the end. `openxwa install` does the same with
+OpenXWA's page. The notice names the teams whose packages this run installs, not those of mods that are
+installed already. A team is a `Company`, and its first mod in the chain gives the address.
+
+The question before a download has two answers: open the websites and download, or cancel. Who has been to
+them in the same run, by the menu, gets a plain yes or no. The browser opens with `xdg-open`, with
+at most `websites.MOST_TABS` addresses. Over SSH or without a display, the addresses are shown instead. A
+browser that doesn't open never stops an installation. With `--yes`, `--dry-run`, or when stdin isn't a
+terminal, nothing opens. A `Url` that isn't http or https is a problem of the mod list, and is neither shown
+nor opened.
 
 ## Which folder a package goes into
 
@@ -346,10 +372,10 @@ it that would change the same installed folder go there too.
 
 ## OpenXWA
 
-`openxwa install` reads the "development" release from GitHub's API and takes
+`openxwa install` reads the latest regular release from GitHub's API and takes
 two Linux packages of the same version: the game and the modding tools. The
 tools have `xwa_mod_import`, which runs the same import as the Mods tab.
-`--channel stable` takes GitHub's latest regular release, which can lack the tools.
+`--channel development` takes the "development" release. A release without the tools gets a warning.
 The import uses the last installed build that has them.
 The importer needs the graphics card, but no window. Without a display it gets
 `SDL_VIDEO_DRIVER=offscreen`. An import whose `mod.yaml` says `complete: false` is

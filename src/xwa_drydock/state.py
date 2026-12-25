@@ -47,6 +47,10 @@ class Layer:
     components: list[str] = field(default_factory=list)
     date: str = ""
 
+    @property
+    def label(self) -> str:
+        return f"{self.mod_id} {self.version}"
+
 
 @dataclass
 class Installed:

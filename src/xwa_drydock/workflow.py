@@ -122,10 +122,6 @@ def _pick(found: list[state.Installed], version: ModVersion) -> state.Installed 
                    f"Rename the one to use to {clean(version.mod_id)}.")
 
 
-def _describe(installed: state.Installed) -> str:
-    return clean(f"{installed.current.mod_id} {installed.current.version}")
-
-
 # The plan
 
 @dataclass(frozen=True)
@@ -201,13 +197,13 @@ def _conflict(existing: Path, version: ModVersion, chain: tuple[ModVersion, ...]
         return XwaError(f"{shown} exists, and it wasn't installed by this tool. It was left alone. "
                         + ("Rename it, or use --name." if version is chain[-1] else "Rename it first."))
     if version is chain[-1]:
-        return XwaError(f"{shown} has {_describe(installed)}. To put {clean(version.label)} in its place, add "
-                        "--reinstall: the old folder is kept under another name. Or use --name for a new folder.")
+        return XwaError(f"{shown} has {clean(installed.current.label)}. To put {clean(version.label)} in its place, "
+                        "add --reinstall: the old folder is kept under another name. Or use --name for a new folder.")
     following = chain[chain.index(version):]
     needs = next(later for earlier, later in zip(following, following[1:])
                  if later is chain[-1] or later.mod_id.casefold() != version.mod_id.casefold())
     exact = chain[chain.index(needs) - 1]
-    return XwaError(f"{shown} has {_describe(installed)}, but {clean(needs.label)} needs exactly "
+    return XwaError(f"{shown} has {clean(installed.current.label)}, but {clean(needs.label)} needs exactly "
                     f"{clean(exact.label)}. That can be built apart from it: use --root with another folder.")
 
 
@@ -694,7 +690,7 @@ def health(config: Config, reporter: Reporter) -> list[Check]:
     vanilla = _vanilla_health(config)
     checks += [_innoextract_health(vanilla.level == "OK"), *_root_health(config.root), vanilla]
     folders = state.scan(config.root)
-    detail = ", ".join(f"{clean(entry.folder.name)} ({_describe(entry)})" for entry in folders) or "none"
+    detail = ", ".join(f"{clean(entry.folder.name)} ({clean(entry.current.label)})" for entry in folders) or "none"
     checks.append(Check("OK", "Installed mods", detail))
     if left := state.interrupted(config.root):
         names = ", ".join(clean(folder.name) for folder in left)
