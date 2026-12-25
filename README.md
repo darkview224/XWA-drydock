@@ -378,14 +378,14 @@ hostile packages, broken downloads, and runs that were killed at random moments.
 A real GOG installer and the real packages of XWAU 2025 1.0.0 and 1.1.0 were also
 installed, on btrfs with reflinks. The installed files were compared with the
 packages. Later the whole way was done from the menu over SSH, with a full download: the game,
-OpenXWA, XWAU 2025 1.1.0 and what it needs, and the import. The import had no failures. That was with the development build of OpenXWA. The
-regular release was tested after that: installing it, importing a mod with it, and playing.
+OpenXWA, XWAU 2025 1.1.0 and what it needs, and the import. The import had no failures. That was with the
+development build of OpenXWA. The regular release was tested after that: installing it, importing a mod
+with it, and playing. Removing a real mod with `remove` was tested too.
 
 Not tested yet:
 
 - installing the real TFTC or Embers of the Empire packages, and importing the result
 - installing the tool with `uv` or `pipx`
-- removing a real mod with `remove`
 
 If you have a folder that the original installer made, comparing it with one
 from this tool is the best test:
