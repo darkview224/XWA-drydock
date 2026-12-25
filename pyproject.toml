@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xwa-drydock"
-version = "0.1.0"
+version = "0.2.0"
 description = "Refits X-Wing Alliance with the big mods, and gets it flying on Linux"
 readme = "README.md"
 requires-python = ">=3.11"
